@@ -2191,7 +2191,7 @@ h1, h2, h3, h4 {
               your Formspree endpoint (e.g., action="https://formspree.io/f/YOUR_FORM_ID" method="POST")
               and set data-backend="configured" on the form element.
             -->
-<form class="enquiry-form" data-backend="unconfigured" id="enquiry-form" novalidate="">
+<form class="enquiry-form" data-backend="supabase" id="enquiry-form" novalidate="">
 <div class="form-row">
 <div class="form-group">
 <label for="name">Full Name <span aria-hidden="true">*</span></label>
@@ -2238,10 +2238,10 @@ h1, h2, h3, h4 {
 <textarea id="message" name="message" placeholder="Share scope of work, estimated timeline, or site location..." required="" rows="4"></textarea>
 </div>
 <div class="form-notice">
-<strong>Direct Dispatch Mode:</strong> Because this site is hosted statically on GitHub Pages without a server backend, submitting opens a pre-filled email to <strong>associatesku@gmail.com</strong> (or you can send instantly via WhatsApp below).
+Your enquiry will be securely submitted to KU Associates. You can also contact us through WhatsApp.
               </div>
 <div class="form-actions">
-<button class="btn btn-primary" type="submit">Compose Email Enquiry</button>
+<button class="btn btn-primary" type="submit">Submit Enquiry</button>
 <button class="btn btn-whatsapp" id="whatsapp-form-btn" type="button">Send via WhatsApp</button>
 </div>
 <p aria-live="polite" class="form-status" id="form-status" role="status"></p>
@@ -2328,6 +2328,8 @@ h1, h2, h3, h4 {
 <path d="M18 15l-6-6-6 6"></path>
 </svg>
 </button>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="supabase-config.js"></script>
 <script>
 (() => {
   const menuButton = document.getElementById('mobile-menu-toggle');
@@ -2439,7 +2441,7 @@ h1, h2, h3, h4 {
     if (e.key === 'ArrowRight' && lightbox?.classList.contains('open')) showImage(activeIndex+1);
   });
 
-  // Static-site enquiry: prepare a real email draft; do not pretend to submit to a server.
+  // Submit enquiries to Supabase; WhatsApp remains available as an alternative.
   const form = document.getElementById('enquiry-form');
   const status = document.getElementById('form-status');
   const getFormText = () => {
@@ -2451,24 +2453,34 @@ h1, h2, h3, h4 {
       'Email: ' + (data.get('email') || ''),
       'Service: ' + (data.get('service') || ''),
       'Project location: ' + (data.get('location') || ''),
-      '',
-      'Project details:',
-      data.get('message') || ''
-    ].join('\\n');
+      '', 'Project details:', data.get('message') || ''
+    ].join('\n');
   };
-  form?.addEventListener('submit', e => {
+  form?.addEventListener('submit', async e => {
     e.preventDefault();
     if (!form.reportValidity()) return;
-    const subject = encodeURIComponent('Project Enquiry - KU Associates');
-    const body = encodeURIComponent(getFormText());
-    window.location.href = 'mailto:associatesku@gmail.com?subject=' + subject + '&body=' + body;
-    if (status) status.textContent = 'Your email application should open with the enquiry prepared. Please review and send it.';
+    if (!window.kuSupabase) { if (status) status.textContent = 'The enquiry service is not configured yet. Please contact us by WhatsApp or email.'; return; }
+    const d = new FormData(form);
+    const button = form.querySelector('button[type=submit]');
+    if (button) { button.disabled = true; button.textContent = 'Submitting...'; }
+    if (status) status.textContent = '';
+    const payload = { name: d.get('name'), company: d.get('company') || null, phone: d.get('phone'), email: d.get('email'), service: d.get('service') || null, location: d.get('location') || null, message: d.get('message'), status: 'New' };
+    const { error } = await window.kuSupabase.from('ku_enquiries').insert(payload);
+    if (button) { button.disabled = false; button.textContent = 'Submit Enquiry'; }
+    if (error) { console.error(error); if (status) status.textContent = 'Sorry, your enquiry could not be submitted. Please contact us by WhatsApp or email.'; return; }
+    form.reset();
+    if (status) status.textContent = 'Thank you. Your enquiry has been submitted successfully.';
   });
   document.getElementById('whatsapp-form-btn')?.addEventListener('click', () => {
     if (!form.reportValidity()) return;
     const text = encodeURIComponent('Project Enquiry - KU Associates\\n\\n' + getFormText());
     window.open('https://wa.me/919729405773?text=' + text, '_blank', 'noopener');
   });
+
+  // Anonymous page-view count for basic site analytics.
+  if (window.kuSupabase) {
+    window.kuSupabase.from('ku_page_views').insert({ path: location.pathname || '/', referrer: document.referrer || null }).then(({error}) => { if (error) console.debug('Analytics unavailable', error.message); });
+  }
 
   const year = document.getElementById('current-year');
   if (year) year.textContent = new Date().getFullYear();
